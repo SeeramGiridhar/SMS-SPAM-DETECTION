@@ -249,8 +249,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
                     android:layout_marginStart="6dp"
-                    android:text="Update"
-                    android:textSize="12sp"
+                    android:text="Check Updates"
+                    android:textSize="11sp"
                     app:cornerRadius="18dp" />
             </LinearLayout>
         </LinearLayout>
