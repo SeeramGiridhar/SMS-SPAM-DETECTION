@@ -91,7 +91,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnUpdate).setOnClickListener { checkForUpdates(silent = false) }
 
         ensurePermissionsAndLoad()
-        checkForUpdates(silent = true)
     }
 
     private fun ensurePermissionsAndLoad() {
