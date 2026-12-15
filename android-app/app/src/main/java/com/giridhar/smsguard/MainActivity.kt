@@ -7,6 +7,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -35,12 +38,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvCredit: TextView
     private lateinit var tvDebit: TextView
     private lateinit var tvSpam: TextView
+    private lateinit var tvEmpty: TextView
     private lateinit var switchMask: SwitchMaterial
     private lateinit var etApiUrl: EditText
+    private lateinit var etSearch: EditText
+    private lateinit var btnAll: Button
+    private lateinit var btnTx: Button
+    private lateinit var btnSpam: Button
     private lateinit var adapter: SmsAdapter
 
     private var allRecords: List<SmsRecord> = emptyList()
     private var currentFilter: SmsCategory? = null
+    private var searchQuery: String = ""
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -59,8 +68,13 @@ class MainActivity : AppCompatActivity() {
         tvCredit = findViewById(R.id.tvCredit)
         tvDebit = findViewById(R.id.tvDebit)
         tvSpam = findViewById(R.id.tvSpam)
+        tvEmpty = findViewById(R.id.tvEmpty)
         switchMask = findViewById(R.id.switchMask)
         etApiUrl = findViewById(R.id.etApiUrl)
+        etSearch = findViewById(R.id.etSearch)
+        btnAll = findViewById(R.id.btnAll)
+        btnTx = findViewById(R.id.btnTx)
+        btnSpam = findViewById(R.id.btnSpam)
 
         val prefs = getSharedPreferences("sms_guard_prefs", MODE_PRIVATE)
         switchMask.isChecked = prefs.getBoolean("mask_sensitive", true)
@@ -71,9 +85,18 @@ class MainActivity : AppCompatActivity() {
         adapter = SmsAdapter(emptyList(), switchMask.isChecked)
         rv.adapter = adapter
 
-        findViewById<Button>(R.id.btnAll).setOnClickListener { applyFilter(null) }
-        findViewById<Button>(R.id.btnTx).setOnClickListener { applyFilter(SmsCategory.TRANSACTION) }
-        findViewById<Button>(R.id.btnSpam).setOnClickListener { applyFilter(SmsCategory.SPAM) }
+        btnAll.setOnClickListener { applyFilter(null) }
+        btnTx.setOnClickListener { applyFilter(SmsCategory.TRANSACTION) }
+        btnSpam.setOnClickListener { applyFilter(SmsCategory.SPAM) }
+
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString()?.trim()?.lowercase().orEmpty()
+                applyFilter(currentFilter)
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
 
         switchMask.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("mask_sensitive", isChecked).apply()
@@ -117,7 +140,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyFilter(category: SmsCategory?) {
         currentFilter = category
-        val filtered = if (category == null) allRecords else allRecords.filter { it.category == category }
+        btnAll.alpha = if (category == null) 1.0f else 0.55f
+        btnTx.alpha = if (category == SmsCategory.TRANSACTION) 1.0f else 0.55f
+        btnSpam.alpha = if (category == SmsCategory.SPAM) 1.0f else 0.55f
+
+        val byCategory = if (category == null) allRecords else allRecords.filter { it.category == category }
+        val filtered = if (searchQuery.isEmpty()) {
+            byCategory
+        } else {
+            byCategory.filter {
+                it.sender.lowercase().contains(searchQuery) ||
+                    it.body.lowercase().contains(searchQuery)
+            }
+        }
+        tvEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         adapter.updateData(filtered, switchMask.isChecked)
     }
 
