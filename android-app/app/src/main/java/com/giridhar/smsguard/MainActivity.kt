@@ -29,7 +29,9 @@ class MainActivity : AppCompatActivity() {
     }
     private val githubRepo = "SeeramGiridhar/SMS-SPAM-DETECTION"
 
-    private lateinit var tvSummary: TextView
+    private lateinit var tvCredit: TextView
+    private lateinit var tvDebit: TextView
+    private lateinit var tvSpam: TextView
     private lateinit var switchMask: SwitchMaterial
     private lateinit var etApiUrl: EditText
     private lateinit var adapter: SmsAdapter
@@ -51,7 +53,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        tvSummary = findViewById(R.id.tvSummary)
+        tvCredit = findViewById(R.id.tvCredit)
+        tvDebit = findViewById(R.id.tvDebit)
+        tvSpam = findViewById(R.id.tvSpam)
         switchMask = findViewById(R.id.switchMask)
         etApiUrl = findViewById(R.id.etApiUrl)
 
@@ -103,7 +107,9 @@ class MainActivity : AppCompatActivity() {
         val debit = allRecords.filter { it.txType == TxType.DEBIT }.sumOf { it.amount }
         val spamCount = allRecords.count { it.category == SmsCategory.SPAM }
 
-        tvSummary.text = "Credit: ₹${"%.2f".format(credit)} | Debit: ₹${"%.2f".format(debit)} | Spam: $spamCount"
+        tvCredit.text = "₹${"%.0f".format(credit)}"
+        tvDebit.text = "₹${"%.0f".format(debit)}"
+        tvSpam.text = "$spamCount"
         applyFilter(currentFilter)
     }
 

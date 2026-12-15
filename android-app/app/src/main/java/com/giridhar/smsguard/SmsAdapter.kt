@@ -34,10 +34,23 @@ class SmsAdapter(
         holder.tvBody.text = if (maskSensitive) item.maskedBody else item.body
         holder.tvMeta.text = dateFmt.format(Date(item.timestamp))
 
-        holder.tvBadge.text = when (item.category) {
-            SmsCategory.TRANSACTION -> "${item.txType} ₹${"%.2f".format(item.amount)}"
-            SmsCategory.SPAM -> "SPAM (${item.reason})"
-            SmsCategory.GENERAL -> "GENERAL"
+        when (item.category) {
+            SmsCategory.TRANSACTION -> {
+                val isCredit = item.txType == TxType.CREDIT
+                holder.tvBadge.text = "${item.txType} ₹${"%.2f".format(item.amount)}"
+                holder.tvBadge.setTextColor(if (isCredit) 0xFF065F46.toInt() else 0xFF991B1B.toInt())
+                holder.tvBadge.setBackgroundColor(if (isCredit) 0xFFECFDF5.toInt() else 0xFFFEF2F2.toInt())
+            }
+            SmsCategory.SPAM -> {
+                holder.tvBadge.text = "SPAM • ${item.reason}"
+                holder.tvBadge.setTextColor(0xFF9A3412.toInt())
+                holder.tvBadge.setBackgroundColor(0xFFFFF7ED.toInt())
+            }
+            SmsCategory.GENERAL -> {
+                holder.tvBadge.text = "GENERAL"
+                holder.tvBadge.setTextColor(0xFF475569.toInt())
+                holder.tvBadge.setBackgroundColor(0xFFF1F5F9.toInt())
+            }
         }
     }
 
