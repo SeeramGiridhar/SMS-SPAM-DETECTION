@@ -1,0 +1,70 @@
+package com.giridhar.smsguard
+
+object SmsClassifier {
+    private val amountRegex = Regex("""(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)""", RegexOption.IGNORE_CASE)
+    private val otpRegex = Regex("""\b(\d{4,8})\b""")
+    private val acctRegex = Regex("""(?i)(a/c|acct|account|xx+)\s*[:.\-]?\s*[xX*]*(\d{3,4})""")
+    private val urlRegex = Regex("""https?://\S+|bit\.ly/\S+|tinyurl\.com/\S+""", RegexOption.IGNORE_CASE)
+
+    private val spamKeywords = listOf(
+        "congratulations", "won ", "winner", "lottery", "claim now", "urgent",
+        "kyc", "suspended", "blocked", "click here", "free gift", "loan approved",
+        "instant loan", "jackpot", "cash prize", "verify your account"
+    )
+
+    private val debitKeywords = listOf("debited", "spent", "paid", "withdrawn", "sent", "purchase")
+    private val creditKeywords = listOf("credited", "received", "deposited", "refund")
+
+    fun maskSensitive(text: String): String {
+        var masked = acctRegex.replace(text) { "${it.groupValues[1]} [ACCT]" }
+        if (text.contains("otp", ignoreCase = true) || text.contains("verification code", ignoreCase = true)) {
+            masked = otpRegex.replace(masked, "[OTP]")
+        }
+        return masked
+    }
+
+    fun classify(sender: String, body: String, timestamp: Long): SmsRecord {
+        val lower = body.lowercase()
+        val masked = maskSensitive(body)
+
+        val hasSpamKeyword = spamKeywords.any { lower.contains(it) }
+        val hasShortUrl = urlRegex.containsMatchIn(body) && (lower.contains("kyc") || lower.contains("win") || lower.contains("click") || lower.contains("loan"))
+
+        if (hasSpamKeyword || hasShortUrl) {
+            return SmsRecord(
+                sender = sender,
+                body = body,
+                maskedBody = masked,
+                timestamp = timestamp,
+                category = SmsCategory.SPAM,
+                reason = if (hasShortUrl) "Suspicious link" else "Spam keywords"
+            )
+        }
+
+        val amountMatch = amountRegex.find(body)
+        val amount = amountMatch?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+        val isDebit = debitKeywords.any { lower.contains(it) }
+        val isCredit = creditKeywords.any { lower.contains(it) }
+
+        if (amount > 0.0 && (isDebit || isCredit)) {
+            return SmsRecord(
+                sender = sender,
+                body = body,
+                maskedBody = masked,
+                timestamp = timestamp,
+                category = SmsCategory.TRANSACTION,
+                txType = if (isCredit) TxType.CREDIT else TxType.DEBIT,
+                amount = amount,
+                reason = if (isCredit) "Credit" else "Debit"
+            )
+        }
+
+        return SmsRecord(
+            sender = sender,
+            body = body,
+            maskedBody = masked,
+            timestamp = timestamp,
+            category = SmsCategory.GENERAL
+        )
+    }
+}
