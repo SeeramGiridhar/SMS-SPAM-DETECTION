@@ -24,7 +24,9 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
-    private val currentVersion = "1.0.0"
+    private val currentVersion: String by lazy {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+    }
     private val githubRepo = "SeeramGiridhar/SMS-SPAM-DETECTION"
 
     private lateinit var tvSummary: TextView
@@ -79,9 +81,10 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "ML API URL saved", Toast.LENGTH_SHORT).show()
         }
 
-        findViewById<Button>(R.id.btnUpdate).setOnClickListener { checkForUpdates() }
+        findViewById<Button>(R.id.btnUpdate).setOnClickListener { checkForUpdates(silent = false) }
 
         ensurePermissionsAndLoad()
+        checkForUpdates(silent = true)
     }
 
     private fun ensurePermissionsAndLoad() {
@@ -125,7 +128,7 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(shareIntent, "Export SMS Dataset CSV"))
     }
 
-    private fun checkForUpdates() {
+    private fun checkForUpdates(silent: Boolean = false) {
         thread {
             try {
                 val url = URL("https://api.github.com/repos/$githubRepo/releases/latest")
@@ -139,24 +142,37 @@ class MainActivity : AppCompatActivity() {
                 conn.disconnect()
                 val json = JSONObject(body)
                 val latestTag = json.optString("tag_name", "").removePrefix("v")
-                val htmlUrl = json.optString("html_url", "https://github.com/$githubRepo/releases")
+                var downloadUrl = json.optString("html_url", "https://github.com/$githubRepo/releases")
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.getJSONObject(i)
+                        val assetUrl = asset.optString("browser_download_url", "")
+                        if (assetUrl.endsWith(".apk")) {
+                            downloadUrl = assetUrl
+                            break
+                        }
+                    }
+                }
                 runOnUiThread {
                     if (latestTag.isNotEmpty() && latestTag != currentVersion) {
                         AlertDialog.Builder(this)
                             .setTitle("Update Available (v$latestTag)")
-                            .setMessage("A newer version is available on GitHub Releases.")
+                            .setMessage("A newer version is ready on GitHub. Tap Download to update.")
                             .setPositiveButton("Download") { _, _ ->
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)))
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
                             }
                             .setNegativeButton("Later", null)
                             .show()
-                    } else {
+                    } else if (!silent) {
                         Toast.makeText(this, "You are on the latest version (v$currentVersion)", Toast.LENGTH_SHORT).show()
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this, "Update check failed (check internet or repo release)", Toast.LENGTH_SHORT).show()
+                if (!silent) {
+                    runOnUiThread {
+                        Toast.makeText(this, "Update check failed (check internet or repo release)", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
