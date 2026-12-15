@@ -3,6 +3,7 @@ package com.giridhar.smsguard
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.provider.Telephony
 import android.widget.Toast
 import org.json.JSONObject
@@ -31,6 +32,7 @@ class SmsReceiver : BroadcastReceiver() {
 
         if (apiUrl.isNotEmpty()) {
             val payloadText = if (maskSensitive) record.maskedBody else record.body
+            val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
             val pendingResult = goAsync()
             thread {
                 try {
@@ -43,6 +45,7 @@ class SmsReceiver : BroadcastReceiver() {
                         doOutput = true
                     }
                     val json = JSONObject()
+                        .put("device_id", deviceId)
                         .put("sender", sender)
                         .put("text", payloadText)
                         .toString()
