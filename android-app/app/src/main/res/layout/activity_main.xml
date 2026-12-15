@@ -84,7 +84,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="ML API URL (e.g. https://your-app.onrender.com)"
+            android:hint="ML API URL (e.g. https://your-space.hf.space)"
             android:inputType="textUri"
             android:textSize="13sp" />
 

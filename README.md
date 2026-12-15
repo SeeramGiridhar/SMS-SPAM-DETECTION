@@ -20,8 +20,8 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 1. Tap **Export CSV** in the app and transfer `sms_guard_dataset.csv` to `ml-backend/`.
 2. Run: `python train_model.py sms_guard_dataset.csv`
 
-### 24/7 Live Hosting (Render.com Free Tier):
-- Create a new Web Service from your GitHub repo (`Root Directory: ml-backend`).
-- Build command: `pip install -r requirements.txt && python train_model.py`
-- Start command: `uvicorn app:app --host 0.0.0.0 --port $PORT`
-- Paste your Render URL (e.g. `https://your-app.onrender.com`) into the **ML API URL** box inside the SMS Guard app and tap **Save**.
+### 24/7 Live Hosting (Hugging Face Spaces — Recommended Free Tier):
+- Create a new Space on **huggingface.co/spaces** -> SDK: **Docker** -> **Blank**.
+- Upload/push the contents of `ml-backend/` (`Dockerfile`, `requirements.txt`, `app.py`, `train_model.py`).
+- Hugging Face automatically builds the Docker container and exposes it on port `7860` (`https://<username>-<space-name>.hf.space`).
+- Paste your Space URL into the **ML API URL** box inside the SMS Guard app and tap **Save**.
