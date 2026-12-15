@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -18,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.switchmaterial.SwitchMaterial
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -197,8 +200,65 @@ class MainActivity : AppCompatActivity() {
         }
         dialogView.findViewById<Button>(R.id.btnUpdateDownload).setOnClickListener {
             dialog.dismiss()
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+            downloadAndInstallApk(downloadUrl)
         }
         dialog.show()
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Enable 'Allow from this source' for SMS Guard, then tap Download again", Toast.LENGTH_LONG).show()
+            val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            startActivity(permIntent)
+            return
+        }
+
+        Toast.makeText(this, "Downloading update in app...", Toast.LENGTH_SHORT).show()
+        thread {
+            try {
+                var currentUrl = apkUrl
+                var conn: HttpURLConnection
+                var redirects = 0
+                while (true) {
+                    conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399 && redirects < 5) {
+                        val next = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        if (next.isNullOrBlank()) break
+                        currentUrl = next
+                        redirects++
+                    } else {
+                        break
+                    }
+                }
+
+                val outFile = File(cacheDir, "sms_guard_update.apk")
+                conn.inputStream.use { input ->
+                    outFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                conn.disconnect()
+
+                val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
+                runOnUiThread {
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(apkUri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(installIntent)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Direct download failed, opening browser...", Toast.LENGTH_SHORT).show()
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                }
+            }
+        }
     }
 }
