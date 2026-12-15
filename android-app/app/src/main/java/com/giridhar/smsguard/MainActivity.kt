@@ -135,6 +135,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkForUpdates(silent: Boolean = false) {
+        if (!silent) {
+            Toast.makeText(this, "Checking for updates...", Toast.LENGTH_SHORT).show()
+        }
         thread {
             try {
                 val url = URL("https://api.github.com/repos/$githubRepo/releases/latest")
@@ -148,6 +151,7 @@ class MainActivity : AppCompatActivity() {
                 conn.disconnect()
                 val json = JSONObject(body)
                 val latestTag = json.optString("tag_name", "").removePrefix("v")
+                val releaseNotes = json.optString("body", "").ifBlank { "Bug fixes and performance improvements." }
                 var downloadUrl = json.optString("html_url", "https://github.com/$githubRepo/releases")
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
@@ -162,16 +166,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread {
                     if (latestTag.isNotEmpty() && latestTag != currentVersion) {
-                        AlertDialog.Builder(this)
-                            .setTitle("Update Available (v$latestTag)")
-                            .setMessage("A newer version is ready on GitHub. Tap Download to update.")
-                            .setPositiveButton("Download") { _, _ ->
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
-                            }
-                            .setNegativeButton("Later", null)
-                            .show()
+                        showUpdateDialog(latestTag, releaseNotes, downloadUrl)
                     } else if (!silent) {
-                        Toast.makeText(this, "You are on the latest version (v$currentVersion)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Already on latest version (v$currentVersion)", Toast.LENGTH_SHORT).show()
                     }
                 }
             } catch (e: Exception) {
@@ -182,5 +179,26 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun showUpdateDialog(latestTag: String, releaseNotes: String, downloadUrl: String) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_update, null)
+        dialogView.findViewById<TextView>(R.id.tvUpdateTitle).text = "SMS Guard v$latestTag"
+        dialogView.findViewById<TextView>(R.id.tvVersionCompare).text =
+            "Current: v$currentVersion  ->  Latest: v$latestTag"
+        dialogView.findViewById<TextView>(R.id.tvReleaseNotes).text = releaseNotes
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+
+        dialogView.findViewById<Button>(R.id.btnUpdateLater).setOnClickListener {
+            dialog.dismiss()
+        }
+        dialogView.findViewById<Button>(R.id.btnUpdateDownload).setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+        }
+        dialog.show()
     }
 }

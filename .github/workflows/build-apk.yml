@@ -43,7 +43,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
+          NOTES=$(git log -n 5 --pretty=format:"• %s")
           gh release create "$TAG" android-app/app/build/outputs/apk/debug/app-debug.apk \
             --title "SMS Guard $TAG" \
-            --notes "Automatic build from commit ${{ github.sha }}" \
+            --notes "$NOTES" \
             --latest
