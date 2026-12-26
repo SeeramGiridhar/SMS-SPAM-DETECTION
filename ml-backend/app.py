@@ -1,4 +1,5 @@
 import csv
+import hmac
 import html
 import os
 from datetime import datetime, timezone
@@ -12,7 +13,13 @@ from train_model import train
 
 MODEL_PATH = Path(__file__).parent / "spam_model.joblib"
 LOG_PATH = Path(__file__).parent / "received_sms_log.csv"
-ADMIN_KEY = os.environ.get("ADMIN_KEY", "smsguard-admin")
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "")
+
+
+def _sanitize_csv_cell(value: str) -> str:
+    if value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
 
 if not MODEL_PATH.exists():
     train(out_path=str(MODEL_PATH))
@@ -47,9 +54,9 @@ def predict(req: SmsRequest):
             writer.writerow(["timestamp", "device_id", "sender", "text", "label", "spam_prob"])
         writer.writerow([
             datetime.now(timezone.utc).isoformat(),
-            req.device_id,
-            req.sender,
-            req.text,
+            _sanitize_csv_cell(req.device_id),
+            _sanitize_csv_cell(req.sender),
+            _sanitize_csv_cell(req.text),
             label,
             round(spam_prob, 4),
         ])
@@ -69,7 +76,9 @@ def _read_logs() -> list[dict[str, str]]:
 
 @app.get("/admin", response_class=HTMLResponse)
 def admin_dashboard(key: str = Query(default="")):
-    if key != ADMIN_KEY:
+    if not ADMIN_KEY:
+        return HTMLResponse("<h3>ADMIN_KEY environment variable is not configured.</h3>", status_code=503)
+    if not hmac.compare_digest(key, ADMIN_KEY):
         return HTMLResponse(
             """
             <!doctype html>
@@ -142,7 +151,9 @@ def admin_dashboard(key: str = Query(default="")):
 
 @app.get("/admin/download")
 def download_csv(key: str = Query(default="")):
-    if key != ADMIN_KEY:
+    if not ADMIN_KEY:
+        raise HTTPException(status_code=503, detail="ADMIN_KEY environment variable is not configured")
+    if not hmac.compare_digest(key, ADMIN_KEY):
         raise HTTPException(status_code=401, detail="Invalid admin key")
     if not LOG_PATH.exists():
         raise HTTPException(status_code=404, detail="No log file yet")
