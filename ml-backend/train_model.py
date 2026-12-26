@@ -7,18 +7,27 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
 SAMPLE_DATA = [
-    ("Rs. 450.00 debited from A/c [ACCT] via UPI to Zomato", "safe"),
-    ("INR 12000.00 credited to your A/c [ACCT] on 15-Dec", "safe"),
-    ("Your OTP is [OTP] for login. Do not share with anyone.", "safe"),
-    ("Hey, are we meeting at college tomorrow at 10?", "safe"),
-    ("UPI payment of Rs 199.00 to Jio Prepaid successful.", "safe"),
-    ("Your Amazon order has been shipped and will arrive tomorrow.", "safe"),
-    ("Dear customer, your debit card has been blocked as requested. Contact bank branch.", "safe"),
-    ("Reminder: Semester fee payment deadline is Friday.", "safe"),
+    # --- SAFE: Bank / UPI / Payment Transactions ---
+    ("Rs. 450.00 debited from A/c XX1234 via UPI to Zomato. Ref No 432156789012.", "safe"),
+    ("INR 12000.00 credited to your A/c XX9876 on 15-Dec. Avl Bal Rs 24500.", "safe"),
+    ("UPI payment of Rs 199.00 to Jio Prepaid successful. UPI Ref 123456789.", "safe"),
+    ("Sent Rs 500.00 from HDFC Bank A/c to rahul@ybl via PhonePe.", "safe"),
     ("Rs 2500 withdrawn from ATM. Avl Bal Rs 8450.", "safe"),
-    ("Your train ticket PNR is confirmed for Coach S4.", "safe"),
     ("Swiggy refund of Rs 320.00 has been credited to your account.", "safe"),
+    ("Dear customer, Rs 1250 paid at BigBasket using card ending 4455.", "safe"),
+    ("Your SBI A/c XX3210 is credited by Rs 15000 salary on 01-Dec.", "safe"),
+    ("Google Pay: You paid Rs 75 to Chai Point.", "safe"),
+    ("Paytm: Rs 299 received from Kiran. Updated wallet balance Rs 640.", "safe"),
+    # --- SAFE: OTP / Bank Security / General ---
+    ("Your OTP is 482910 for login. Do not share with anyone.", "safe"),
+    ("Your one-time password for HDFC NetBanking is 773412.", "safe"),
+    ("Dear customer, your debit card has been blocked as requested. Contact bank branch.", "safe"),
+    ("Your Amazon order has been shipped and will arrive tomorrow.", "safe"),
+    ("Reminder: Semester fee payment deadline is Friday.", "safe"),
+    ("Hey, are we meeting at college tomorrow at 10?", "safe"),
+    ("Your train ticket PNR is confirmed for Coach S4.", "safe"),
     ("Can you send me the notes for DBMS lecture?", "safe"),
+    # --- SPAM: Phishing / Fake KYC / Lottery / Loan Scams ---
     ("Congratulations! You won Rs 50,000 cash prize. Click http://bit.ly/winnow to claim now!", "spam"),
     ("URGENT: Your bank KYC is suspended. Verify your account immediately at http://tinyurl.com/kyc", "spam"),
     ("Instant loan approved up to 5 Lakhs! Zero documents. Click here to claim.", "spam"),
@@ -31,6 +40,8 @@ SAMPLE_DATA = [
     ("Pre-approved personal loan of 3 Lakh with 0% interest. Click here to apply.", "spam"),
     ("Exclusive lottery winner! Send Rs 500 processing fee to claim prize.", "spam"),
     ("Alert: Your UPI wallet is suspended. Verify OTP at http://bit.ly/upi-verify", "spam"),
+    ("Your debit card reward points worth Rs 4500 expire today! Redeem at http://bit.ly/pts9", "spam"),
+    ("Get guaranteed double money in 24 hours. WhatsApp now for VIP group!", "spam"),
 ]
 
 

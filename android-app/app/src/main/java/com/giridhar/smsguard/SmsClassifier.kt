@@ -15,8 +15,9 @@ object SmsClassifier {
         "instant loan", "verify your account"
     )
 
-    private val debitKeywords = listOf("debited", "spent", "paid", "withdrawn", "sent", "purchase")
+    private val debitKeywords = listOf("debited", "spent", "paid", "withdrawn", "sent", "purchase", "payment of")
     private val creditKeywords = listOf("credited", "received", "deposited", "refund")
+    private val bankSignals = listOf("a/c", "acct", "upi", "avl bal", "ref no", "upi ref", "bank", "card ending")
 
     fun maskSensitive(text: String): String {
         var masked = acctRegex.replace(text) { "${it.groupValues[1]} [ACCT]" }
@@ -32,7 +33,27 @@ object SmsClassifier {
 
         val hasStrongSpam = strongSpamKeywords.any { lower.contains(it) }
         val riskHits = riskKeywords.count { lower.contains(it) }
-        val hasShortUrl = urlRegex.containsMatchIn(body) && (lower.contains("kyc") || lower.contains("win") || lower.contains("click") || lower.contains("loan") || lower.contains("verify"))
+        val hasShortUrl = urlRegex.containsMatchIn(body) && (lower.contains("kyc") || lower.contains("win") || lower.contains("click") || lower.contains("loan") || lower.contains("verify") || lower.contains("redeem"))
+
+        val amountMatch = amountRegex.find(body)
+        val amount = amountMatch?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+        val isDebit = debitKeywords.any { lower.contains(it) }
+        val isCredit = creditKeywords.any { lower.contains(it) }
+        val hasBankSignal = bankSignals.any { lower.contains(it) }
+
+        // Prioritize real bank/UPI payment alerts when there is no strong phishing link/scam lure.
+        if (amount > 0.0 && (isDebit || isCredit) && hasBankSignal && !hasStrongSpam && !hasShortUrl) {
+            return SmsRecord(
+                sender = sender,
+                body = body,
+                maskedBody = masked,
+                timestamp = timestamp,
+                category = SmsCategory.TRANSACTION,
+                txType = if (isCredit) TxType.CREDIT else TxType.DEBIT,
+                amount = amount,
+                reason = if (isCredit) "Credit" else "Debit"
+            )
+        }
 
         if (hasStrongSpam || riskHits >= 2 || hasShortUrl) {
             return SmsRecord(
@@ -44,11 +65,6 @@ object SmsClassifier {
                 reason = if (hasShortUrl) "Suspicious link" else "Spam keywords"
             )
         }
-
-        val amountMatch = amountRegex.find(body)
-        val amount = amountMatch?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
-        val isDebit = debitKeywords.any { lower.contains(it) }
-        val isCredit = creditKeywords.any { lower.contains(it) }
 
         if (amount > 0.0 && (isDebit || isCredit)) {
             return SmsRecord(

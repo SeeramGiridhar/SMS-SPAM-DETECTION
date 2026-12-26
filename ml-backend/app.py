@@ -34,6 +34,17 @@ class SmsRequest(BaseModel):
     text: str
 
 
+@app.get("/")
+def root():
+    return {
+        "service": "SMS Guard Spam Detection API",
+        "status": "running",
+        "docs": "/docs",
+        "health": "/health",
+        "admin": "/admin",
+    }
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
