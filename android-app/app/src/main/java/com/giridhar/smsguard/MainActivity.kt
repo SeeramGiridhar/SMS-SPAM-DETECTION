@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnUpdate).setOnClickListener { checkForUpdates(silent = false) }
 
         ensurePermissionsAndLoad()
+        checkForUpdates(silent = true)
     }
 
     private fun ensurePermissionsAndLoad() {
@@ -167,7 +168,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 runOnUiThread {
-                    if (latestTag.isNotEmpty() && latestTag != currentVersion) {
+                    if (latestTag.isNotEmpty() && isNewerVersion(latestTag, currentVersion)) {
                         showUpdateDialog(latestTag, releaseNotes, downloadUrl)
                     } else if (!silent) {
                         Toast.makeText(this, "Already on latest version (v$currentVersion)", Toast.LENGTH_SHORT).show()
@@ -181,6 +182,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        val latestParts = latest.split(".").map { it.toIntOrNull() ?: 0 }
+        val currentParts = current.split(".").map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(latestParts.size, currentParts.size)
+        for (i in 0 until maxLen) {
+            val l = latestParts.getOrElse(i) { 0 }
+            val c = currentParts.getOrElse(i) { 0 }
+            if (l != c) return l > c
+        }
+        return false
     }
 
     private fun showUpdateDialog(latestTag: String, releaseNotes: String, downloadUrl: String) {

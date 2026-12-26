@@ -6,10 +6,13 @@ object SmsClassifier {
     private val acctRegex = Regex("""(?i)(a/c|acct|account|xx+)\s*[:.\-]?\s*[xX*]*(\d{3,4})""")
     private val urlRegex = Regex("""https?://\S+|bit\.ly/\S+|tinyurl\.com/\S+""", RegexOption.IGNORE_CASE)
 
-    private val spamKeywords = listOf(
-        "congratulations", "won ", "winner", "lottery", "claim now", "urgent",
-        "kyc", "suspended", "blocked", "click here", "free gift", "loan approved",
-        "instant loan", "jackpot", "cash prize", "verify your account"
+    private val strongSpamKeywords = listOf(
+        "congratulations", "won ", "winner", "lottery", "claim now",
+        "click here", "free gift", "jackpot", "cash prize", "earn rs"
+    )
+    private val riskKeywords = listOf(
+        "urgent", "kyc", "suspended", "blocked", "loan approved",
+        "instant loan", "verify your account"
     )
 
     private val debitKeywords = listOf("debited", "spent", "paid", "withdrawn", "sent", "purchase")
@@ -27,10 +30,11 @@ object SmsClassifier {
         val lower = body.lowercase()
         val masked = maskSensitive(body)
 
-        val hasSpamKeyword = spamKeywords.any { lower.contains(it) }
-        val hasShortUrl = urlRegex.containsMatchIn(body) && (lower.contains("kyc") || lower.contains("win") || lower.contains("click") || lower.contains("loan"))
+        val hasStrongSpam = strongSpamKeywords.any { lower.contains(it) }
+        val riskHits = riskKeywords.count { lower.contains(it) }
+        val hasShortUrl = urlRegex.containsMatchIn(body) && (lower.contains("kyc") || lower.contains("win") || lower.contains("click") || lower.contains("loan") || lower.contains("verify"))
 
-        if (hasSpamKeyword || hasShortUrl) {
+        if (hasStrongSpam || riskHits >= 2 || hasShortUrl) {
             return SmsRecord(
                 sender = sender,
                 body = body,
