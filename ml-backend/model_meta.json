@@ -1,0 +1,58 @@
+{
+  "version": "2.0.0",
+  "trained_at": "2026-12-26T05:43:18.909030+00:00",
+  "dataset_source": "builtin_indian_sms_v2",
+  "num_samples": 126,
+  "class_counts": {
+    "general": 42,
+    "spam": 42,
+    "transaction": 42
+  },
+  "classes": [
+    "general",
+    "spam",
+    "transaction"
+  ],
+  "selected_model": "logreg",
+  "cv_macro_f1": {
+    "logreg": 0.9481,
+    "complement_nb": 0.9167,
+    "calibrated_linsvc": 0.938
+  },
+  "test_accuracy": 0.9231,
+  "test_macro_f1": 0.9213,
+  "confusion_matrix": {
+    "labels": [
+      "general",
+      "spam",
+      "transaction"
+    ],
+    "matrix": [
+      [
+        7,
+        1,
+        0
+      ],
+      [
+        1,
+        8,
+        0
+      ],
+      [
+        0,
+        0,
+        9
+      ]
+    ]
+  },
+  "per_class_f1": {
+    "general": 0.875,
+    "spam": 0.8889,
+    "transaction": 1.0
+  },
+  "slice_check": {
+    "passed": 8,
+    "total": 8,
+    "failures": []
+  }
+}

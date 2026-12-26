@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">SMS Guard</string>
+    <string name="subtitle_default">Payments &amp; Spam Protection</string>
+    <string name="search_hint">Search sender, message, or bank…</string>
+    <string name="api_hint">https://sms-spam-detection-h4ho.onrender.com</string>
+    <string name="grant_permission">Grant SMS Permission</string>
 </resources>

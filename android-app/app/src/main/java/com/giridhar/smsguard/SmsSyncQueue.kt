@@ -13,6 +13,16 @@ object SmsSyncQueue {
     private const val MAX_ITEMS = 100
 
     @Synchronized
+    fun pendingCount(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return try {
+            JSONArray(prefs.getString(KEY_ITEMS, "[]")).length()
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    @Synchronized
     fun enqueue(context: Context, deviceId: String, sender: String, text: String) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val arr = try {
@@ -34,30 +44,69 @@ object SmsSyncQueue {
         prefs.edit().putString(KEY_ITEMS, trimmed.toString()).apply()
     }
 
-    fun sendOne(apiUrl: String, payload: JSONObject): Boolean {
+    /** Sends one SMS to POST /predict and returns the parsed JSON response on HTTP 2xx, or null on failure. */
+    fun sendOneWithResponse(apiUrl: String, payload: JSONObject): JSONObject? {
         return try {
             val endpoint = apiUrl.trimEnd('/') + "/predict"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 connectTimeout = 5000
-                readTimeout = 5000
+                readTimeout = 8000
                 doOutput = true
             }
             conn.outputStream.use { it.write(payload.toString().toByteArray()) }
             val code = conn.responseCode
+            val result = if (code in 200..299) {
+                val body = conn.inputStream.bufferedReader().readText()
+                JSONObject(body)
+            } else {
+                null
+            }
             conn.disconnect()
-            code in 200..299
+            result
         } catch (_: Exception) {
-            false
+            null
         }
     }
 
-    fun flushAsync(context: Context) {
+    fun sendOne(apiUrl: String, payload: JSONObject): Boolean = sendOneWithResponse(apiUrl, payload) != null
+
+    /** Calls GET /health and returns (ok, human-readable status message). */
+    fun checkHealth(apiUrl: String): Pair<Boolean, String> {
+        val startMs = System.currentTimeMillis()
+        return try {
+            val endpoint = apiUrl.trimEnd('/') + "/health"
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 6000
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = conn.inputStream.bufferedReader().readText()
+                val json = JSONObject(body)
+                val latency = System.currentTimeMillis() - startMs
+                val model = json.optString("selected_model", "ML")
+                conn.disconnect()
+                true to "Connected ($model • ${latency}ms)"
+            } else {
+                conn.disconnect()
+                false to "HTTP $code"
+            }
+        } catch (e: Exception) {
+            false to "Offline / unreachable"
+        }
+    }
+
+    fun flushAsync(context: Context, onComplete: ((remaining: Int) -> Unit)? = null) {
         val appContext = context.applicationContext
         val apiUrl = appContext.getSharedPreferences("sms_guard_prefs", Context.MODE_PRIVATE)
             .getString("ml_api_url", "")?.trim().orEmpty()
-        if (apiUrl.isEmpty()) return
+        if (apiUrl.isEmpty()) {
+            onComplete?.invoke(pendingCount(appContext))
+            return
+        }
 
         thread {
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -68,7 +117,10 @@ object SmsSyncQueue {
                     JSONArray()
                 }
             }
-            if (snapshot.length() == 0) return@thread
+            if (snapshot.length() == 0) {
+                onComplete?.invoke(0)
+                return@thread
+            }
 
             val remaining = JSONArray()
             for (i in 0 until snapshot.length()) {
@@ -80,6 +132,7 @@ object SmsSyncQueue {
             synchronized(this) {
                 prefs.edit().putString(KEY_ITEMS, remaining.toString()).apply()
             }
+            onComplete?.invoke(remaining.length())
         }
     }
 }

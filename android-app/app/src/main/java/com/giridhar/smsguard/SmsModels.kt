@@ -20,5 +20,6 @@ data class SmsRecord(
     val category: SmsCategory,
     val txType: TxType = TxType.NONE,
     val amount: Double = 0.0,
-    val reason: String = ""
+    val reason: String = "",
+    val channel: String = ""
 )

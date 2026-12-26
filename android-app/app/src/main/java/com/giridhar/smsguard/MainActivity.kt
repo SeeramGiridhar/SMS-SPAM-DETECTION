@@ -1,14 +1,24 @@
 package com.giridhar.smsguard
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,11 +28,17 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.switchmaterial.SwitchMaterial
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
@@ -31,24 +47,52 @@ class MainActivity : AppCompatActivity() {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
     }
     private val githubRepo = "SeeramGiridhar/SMS-SPAM-DETECTION"
+    private val inrFmt = NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
+        maximumFractionDigits = 0
+    }
+    private val detailDateFmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+    private val debounceHandler = Handler(Looper.getMainLooper())
+    private var searchRunnable: Runnable? = null
 
+    private lateinit var tvSubtitle: TextView
     private lateinit var tvCredit: TextView
     private lateinit var tvDebit: TextView
     private lateinit var tvSpam: TextView
+    private lateinit var tvApiStatus: TextView
+    private lateinit var tvQueueBanner: TextView
+    private lateinit var cardSettings: MaterialCardView
     private lateinit var switchMask: SwitchMaterial
     private lateinit var etApiUrl: EditText
+    private lateinit var etSearch: EditText
+    private lateinit var btnClearSearch: TextView
+    private lateinit var btnAll: MaterialButton
+    private lateinit var btnTx: MaterialButton
+    private lateinit var btnSpam: MaterialButton
+    private lateinit var btnGeneral: MaterialButton
+    private lateinit var rvSms: RecyclerView
+    private lateinit var layoutLoading: LinearLayout
+    private lateinit var layoutEmpty: LinearLayout
+    private lateinit var tvEmptyTitle: TextView
+    private lateinit var tvEmptySub: TextView
+    private lateinit var btnGrantPerm: MaterialButton
     private lateinit var adapter: SmsAdapter
 
     private var allRecords: List<SmsRecord> = emptyList()
     private var currentFilter: SmsCategory? = null
+    private var currentTxSubFilter: TxType? = null
+    private var currentQuery: String = ""
+    private var isLoading: Boolean = false
+    private var hasPermission: Boolean = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        if (grants[Manifest.permission.READ_SMS] == true) {
-            loadMessages()
+        hasPermission = grants[Manifest.permission.READ_SMS] == true
+        if (hasPermission) {
+            loadMessagesAsync()
         } else {
-            Toast.makeText(this, "SMS permission needed to check transactions & spam", Toast.LENGTH_LONG).show()
+            showPermissionEmptyState()
+            Toast.makeText(this, "SMS permission needed to detect payments & spam", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -56,71 +100,335 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        tvSubtitle = findViewById(R.id.tvSubtitle)
         tvCredit = findViewById(R.id.tvCredit)
         tvDebit = findViewById(R.id.tvDebit)
         tvSpam = findViewById(R.id.tvSpam)
+        tvApiStatus = findViewById(R.id.tvApiStatus)
+        tvQueueBanner = findViewById(R.id.tvQueueBanner)
+        cardSettings = findViewById(R.id.cardSettings)
         switchMask = findViewById(R.id.switchMask)
         etApiUrl = findViewById(R.id.etApiUrl)
+        etSearch = findViewById(R.id.etSearch)
+        btnClearSearch = findViewById(R.id.btnClearSearch)
+        btnAll = findViewById(R.id.btnAll)
+        btnTx = findViewById(R.id.btnTx)
+        btnSpam = findViewById(R.id.btnSpam)
+        btnGeneral = findViewById(R.id.btnGeneral)
+        rvSms = findViewById(R.id.rvSms)
+        layoutLoading = findViewById(R.id.layoutLoading)
+        layoutEmpty = findViewById(R.id.layoutEmpty)
+        tvEmptyTitle = findViewById(R.id.tvEmptyTitle)
+        tvEmptySub = findViewById(R.id.tvEmptySub)
+        btnGrantPerm = findViewById(R.id.btnGrantPerm)
 
         val prefs = getSharedPreferences("sms_guard_prefs", MODE_PRIVATE)
         switchMask.isChecked = prefs.getBoolean("mask_sensitive", true)
-        etApiUrl.setText(prefs.getString("ml_api_url", ""))
+        val savedUrl = prefs.getString("ml_api_url", "").orEmpty()
+        etApiUrl.setText(savedUrl)
+        updateApiStatusLabel(savedUrl)
 
-        val rv = findViewById<RecyclerView>(R.id.rvSms)
-        rv.layoutManager = LinearLayoutManager(this)
-        adapter = SmsAdapter(emptyList(), switchMask.isChecked)
-        rv.adapter = adapter
+        rvSms.layoutManager = LinearLayoutManager(this)
+        adapter = SmsAdapter(emptyList(), switchMask.isChecked) { record ->
+            showSmsDetailDialog(record)
+        }
+        rvSms.adapter = adapter
 
-        findViewById<Button>(R.id.btnAll).setOnClickListener { applyFilter(null) }
-        findViewById<Button>(R.id.btnTx).setOnClickListener { applyFilter(SmsCategory.TRANSACTION) }
-        findViewById<Button>(R.id.btnSpam).setOnClickListener { applyFilter(SmsCategory.SPAM) }
+        findViewById<Button>(R.id.btnToggleSettings).setOnClickListener {
+            cardSettings.visibility = if (cardSettings.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+
+        // Filter pill buttons
+        btnAll.setOnClickListener { setFilter(null, null) }
+        btnTx.setOnClickListener { setFilter(SmsCategory.TRANSACTION, null) }
+        btnSpam.setOnClickListener { setFilter(SmsCategory.SPAM, null) }
+        btnGeneral.setOnClickListener { setFilter(SmsCategory.GENERAL, null) }
+
+        // Quick-jump KPI cards
+        findViewById<MaterialCardView>(R.id.cardCredit).setOnClickListener {
+            setFilter(SmsCategory.TRANSACTION, TxType.CREDIT)
+        }
+        findViewById<MaterialCardView>(R.id.cardDebit).setOnClickListener {
+            setFilter(SmsCategory.TRANSACTION, TxType.DEBIT)
+        }
+        findViewById<MaterialCardView>(R.id.cardSpam).setOnClickListener {
+            setFilter(SmsCategory.SPAM, null)
+        }
+
+        // 300ms debounced search
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val raw = s?.toString().orEmpty()
+                btnClearSearch.visibility = if (raw.isNotEmpty()) View.VISIBLE else View.GONE
+                searchRunnable?.let { debounceHandler.removeCallbacks(it) }
+                val runnable = Runnable {
+                    currentQuery = raw.trim().lowercase()
+                    applyFilter()
+                }
+                searchRunnable = runnable
+                debounceHandler.postDelayed(runnable, 300L)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        btnClearSearch.setOnClickListener {
+            etSearch.setText("")
+            currentQuery = ""
+            applyFilter()
+        }
 
         switchMask.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("mask_sensitive", isChecked).apply()
-            applyFilter(currentFilter)
+            applyFilter()
         }
 
         findViewById<Button>(R.id.btnExport).setOnClickListener { exportDataset() }
 
         findViewById<Button>(R.id.btnSaveApi).setOnClickListener {
-            val url = etApiUrl.text.toString().trim()
+            val url = etApiUrl.text.toString().trim().trimEnd('/')
+            if (url.isNotEmpty() && !url.startsWith("https://") && !url.startsWith("http://")) {
+                Toast.makeText(this, "Enter a valid URL starting with https:// or http://", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             prefs.edit().putString("ml_api_url", url).apply()
-            Toast.makeText(this, "ML API URL saved", Toast.LENGTH_SHORT).show()
+            etApiUrl.setText(url)
+            updateApiStatusLabel(url)
+            Toast.makeText(this, if (url.isEmpty()) "Cloud ML disabled (offline mode)" else "ML API URL saved", Toast.LENGTH_SHORT).show()
+            if (url.isNotEmpty()) {
+                SmsSyncQueue.flushAsync(this) { remaining ->
+                    runOnUiThread { updateQueueBanner(remaining) }
+                }
+            }
+        }
+
+        findViewById<Button>(R.id.btnTestApi).setOnClickListener {
+            val url = etApiUrl.text.toString().trim().trimEnd('/')
+            if (url.isEmpty() || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+                Toast.makeText(this, "Enter a valid API URL first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            tvApiStatus.text = "API: Checking…"
+            tvApiStatus.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
+            thread {
+                val (ok, msg) = SmsSyncQueue.checkHealth(url)
+                runOnUiThread {
+                    tvApiStatus.text = "API: $msg"
+                    tvApiStatus.setTextColor(
+                        ContextCompat.getColor(this, if (ok) R.color.credit_text else R.color.debit_text)
+                    )
+                }
+            }
+        }
+
+        btnGrantPerm.setOnClickListener {
+            permissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
         }
 
         findViewById<Button>(R.id.btnUpdate).setOnClickListener { checkForUpdates(silent = false) }
 
+        styleFilterButtons()
+        updateQueueBanner(SmsSyncQueue.pendingCount(this))
         ensurePermissionsAndLoad()
         checkForUpdates(silent = true)
-        SmsSyncQueue.flushAsync(this)
+        SmsSyncQueue.flushAsync(this) { remaining ->
+            runOnUiThread { updateQueueBanner(remaining) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val readOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+        if (readOk && !isLoading) {
+            hasPermission = true
+            loadMessagesAsync()
+            updateQueueBanner(SmsSyncQueue.pendingCount(this))
+        }
+    }
+
+    override fun onDestroy() {
+        searchRunnable?.let { debounceHandler.removeCallbacks(it) }
+        super.onDestroy()
+    }
+
+    private fun updateApiStatusLabel(url: String) {
+        if (url.isEmpty()) {
+            tvApiStatus.text = "API: Offline mode"
+            tvApiStatus.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
+        } else {
+            tvApiStatus.text = "API: Configured (tap Test)"
+            tvApiStatus.setTextColor(ContextCompat.getColor(this, R.color.brand_primary))
+        }
+    }
+
+    private fun updateQueueBanner(count: Int) {
+        if (count > 0) {
+            tvQueueBanner.text = "$count SMS queued offline — will sync automatically when online"
+            tvQueueBanner.visibility = View.VISIBLE
+        } else {
+            tvQueueBanner.visibility = View.GONE
+        }
     }
 
     private fun ensurePermissionsAndLoad() {
         val readOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
         val recvOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+        hasPermission = readOk
         if (readOk && recvOk) {
-            loadMessages()
+            loadMessagesAsync()
         } else {
             permissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
         }
     }
 
-    private fun loadMessages() {
-        allRecords = SmsReader.loadInbox(this)
-        val credit = allRecords.filter { it.txType == TxType.CREDIT }.sumOf { it.amount }
-        val debit = allRecords.filter { it.txType == TxType.DEBIT }.sumOf { it.amount }
-        val spamCount = allRecords.count { it.category == SmsCategory.SPAM }
+    private fun loadMessagesAsync() {
+        isLoading = true
+        if (allRecords.isEmpty()) {
+            layoutLoading.visibility = View.VISIBLE
+            rvSms.visibility = View.GONE
+            layoutEmpty.visibility = View.GONE
+        }
+        thread {
+            val loaded = try {
+                SmsReader.loadInbox(this)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            runOnUiThread {
+                isLoading = false
+                layoutLoading.visibility = View.GONE
+                allRecords = loaded
+                val credit = loaded.filter { it.txType == TxType.CREDIT }.sumOf { it.amount }
+                val debit = loaded.filter { it.txType == TxType.DEBIT }.sumOf { it.amount }
+                val txCount = loaded.count { it.category == SmsCategory.TRANSACTION }
+                val spamCount = loaded.count { it.category == SmsCategory.SPAM }
+                val genCount = loaded.count { it.category == SmsCategory.GENERAL }
 
-        tvCredit.text = "₹${"%.0f".format(credit)}"
-        tvDebit.text = "₹${"%.0f".format(debit)}"
-        tvSpam.text = "$spamCount"
-        applyFilter(currentFilter)
+                tvCredit.text = "₹${inrFmt.format(credit)}"
+                tvDebit.text = "₹${inrFmt.format(debit)}"
+                tvSpam.text = "$spamCount"
+                tvSubtitle.text = "${loaded.size} SMS • v$currentVersion"
+
+                btnAll.text = "All (${loaded.size})"
+                btnTx.text = "Payments ($txCount)"
+                btnSpam.text = "Spam ($spamCount)"
+                btnGeneral.text = "General ($genCount)"
+
+                applyFilter()
+            }
+        }
     }
 
-    private fun applyFilter(category: SmsCategory?) {
+    private fun setFilter(category: SmsCategory?, txSub: TxType?) {
         currentFilter = category
-        val filtered = if (category == null) allRecords else allRecords.filter { it.category == category }
+        currentTxSubFilter = txSub
+        styleFilterButtons()
+        applyFilter()
+    }
+
+    private fun styleFilterButtons() {
+        val activeBg = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_primary))
+        val activeFg = ContextCompat.getColor(this, R.color.surface_card)
+        val inactiveBg = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.surface_card))
+        val inactiveFg = ContextCompat.getColor(this, R.color.text_secondary)
+        val strokeColor = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.border_subtle))
+        val strokePx = (1 * resources.displayMetrics.density).toInt()
+
+        val mapping = listOf(
+            btnAll to (currentFilter == null),
+            btnTx to (currentFilter == SmsCategory.TRANSACTION),
+            btnSpam to (currentFilter == SmsCategory.SPAM),
+            btnGeneral to (currentFilter == SmsCategory.GENERAL)
+        )
+        for ((btn, active) in mapping) {
+            btn.backgroundTintList = if (active) activeBg else inactiveBg
+            btn.setTextColor(if (active) activeFg else inactiveFg)
+            btn.strokeColor = if (active) activeBg else strokeColor
+            btn.strokeWidth = if (active) 0 else strokePx
+        }
+    }
+
+    private fun showPermissionEmptyState() {
+        layoutLoading.visibility = View.GONE
+        rvSms.visibility = View.GONE
+        layoutEmpty.visibility = View.VISIBLE
+        tvEmptyTitle.text = "SMS Permission Required"
+        tvEmptySub.text = "Allow SMS access to automatically separate payments, OTPs, and spam."
+        btnGrantPerm.visibility = View.VISIBLE
+    }
+
+    private fun applyFilter() {
+        if (!hasPermission) {
+            showPermissionEmptyState()
+            return
+        }
+        val filtered = allRecords.filter { r ->
+            val catOk = when {
+                currentFilter == null -> true
+                currentFilter == SmsCategory.TRANSACTION && currentTxSubFilter != null ->
+                    r.category == SmsCategory.TRANSACTION && r.txType == currentTxSubFilter
+                else -> r.category == currentFilter
+            }
+            val queryOk = currentQuery.isEmpty() ||
+                r.sender.lowercase().contains(currentQuery) ||
+                (if (switchMask.isChecked) r.maskedBody else r.body).lowercase().contains(currentQuery) ||
+                r.reason.lowercase().contains(currentQuery)
+            catOk && queryOk
+        }
+
         adapter.updateData(filtered, switchMask.isChecked)
+        btnGrantPerm.visibility = View.GONE
+        if (filtered.isEmpty()) {
+            rvSms.visibility = View.GONE
+            layoutEmpty.visibility = View.VISIBLE
+            tvEmptyTitle.text = if (currentQuery.isNotEmpty()) "No matching messages" else "Nothing here yet"
+            tvEmptySub.text = when {
+                currentQuery.isNotEmpty() -> "No SMS matched \"$currentQuery\"."
+                currentTxSubFilter == TxType.CREDIT -> "No credit transactions found."
+                currentTxSubFilter == TxType.DEBIT -> "No debit transactions found."
+                else -> "Switch filters to view other messages."
+            }
+        } else {
+            layoutEmpty.visibility = View.GONE
+            rvSms.visibility = View.VISIBLE
+        }
+    }
+
+    private fun showSmsDetailDialog(record: SmsRecord) {
+        val view = layoutInflater.inflate(R.layout.dialog_sms_detail, null)
+        val badge = view.findViewById<TextView>(R.id.tvDetailBadge)
+        val displayBody = if (switchMask.isChecked) record.maskedBody else record.body
+
+        when (record.category) {
+            SmsCategory.TRANSACTION -> {
+                val isCredit = record.txType == TxType.CREDIT
+                badge.text = "${record.reason} • ₹${"%.2f".format(record.amount)}"
+                badge.setTextColor(ContextCompat.getColor(this, if (isCredit) R.color.credit_text else R.color.debit_text))
+                badge.setBackgroundResource(if (isCredit) R.drawable.bg_badge_credit else R.drawable.bg_badge_debit)
+            }
+            SmsCategory.SPAM -> {
+                badge.text = "SPAM • ${record.reason}"
+                badge.setTextColor(ContextCompat.getColor(this, R.color.spam_text))
+                badge.setBackgroundResource(R.drawable.bg_badge_spam)
+            }
+            SmsCategory.GENERAL -> {
+                badge.text = "SAFE • ${record.reason}"
+                badge.setTextColor(ContextCompat.getColor(this, R.color.general_text))
+                badge.setBackgroundResource(R.drawable.bg_badge_general)
+            }
+        }
+
+        view.findViewById<TextView>(R.id.tvDetailSender).text = record.sender
+        view.findViewById<TextView>(R.id.tvDetailMeta).text = detailDateFmt.format(Date(record.timestamp))
+        view.findViewById<TextView>(R.id.tvDetailBody).text = displayBody
+
+        val dialog = AlertDialog.Builder(this).setView(view).create()
+        view.findViewById<Button>(R.id.btnDetailCopy).setOnClickListener {
+            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cb.setPrimaryClip(ClipData.newPlainText("SMS", displayBody))
+            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        }
+        view.findViewById<Button>(R.id.btnDetailClose).setOnClickListener { dialog.dismiss() }
+        dialog.show()
     }
 
     private fun exportDataset() {
@@ -140,7 +448,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkForUpdates(silent: Boolean = false) {
         if (!silent) {
-            Toast.makeText(this, "Checking for updates...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show()
         }
         thread {
             try {
@@ -175,10 +483,10 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "Already on latest version (v$currentVersion)", Toast.LENGTH_SHORT).show()
                     }
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 if (!silent) {
                     runOnUiThread {
-                        Toast.makeText(this, "Update check failed (check internet or repo release)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Update check failed (check internet or release)", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -201,7 +509,7 @@ class MainActivity : AppCompatActivity() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_update, null)
         dialogView.findViewById<TextView>(R.id.tvUpdateTitle).text = "SMS Guard v$latestTag"
         dialogView.findViewById<TextView>(R.id.tvVersionCompare).text =
-            "Current: v$currentVersion  ->  Latest: v$latestTag"
+            "Current: v$currentVersion  →  Latest: v$latestTag"
         dialogView.findViewById<TextView>(R.id.tvReleaseNotes).text = releaseNotes
 
         val dialog = AlertDialog.Builder(this)
@@ -226,7 +534,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        Toast.makeText(this, "Downloading update in app...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Downloading update in app…", Toast.LENGTH_SHORT).show()
         thread {
             try {
                 var currentUrl = apkUrl
@@ -266,9 +574,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     startActivity(installIntent)
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "Direct download failed, opening browser...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Direct download failed, opening browser…", Toast.LENGTH_SHORT).show()
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
                 }
             }

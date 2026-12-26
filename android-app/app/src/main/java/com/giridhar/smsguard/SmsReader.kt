@@ -32,17 +32,20 @@ object SmsReader {
         return list
     }
 
+    private fun sanitizeCsv(value: String): String {
+        val cleaned = value.replace("\"", "\"\"").replace("\n", " ").replace("\r", " ")
+        return if (cleaned.isNotEmpty() && cleaned[0] in listOf('=', '+', '-', '@', '\t')) "'$cleaned" else cleaned
+    }
+
     fun exportCsv(context: Context, records: List<SmsRecord>, maskSensitive: Boolean): File {
         val file = File(context.cacheDir, "sms_guard_dataset.csv")
         file.bufferedWriter().use { out ->
             out.write("sender,timestamp,category,tx_type,amount,reason,text\n")
             for (r in records) {
-                val text = (if (maskSensitive) r.maskedBody else r.body)
-                    .replace("\"", "\"\"")
-                    .replace("\n", " ")
-                    .replace("\r", " ")
-                val senderSafe = r.sender.replace("\"", "\"\"")
-                out.write("\"$senderSafe\",${r.timestamp},${r.category},${r.txType},${r.amount},\"${r.reason}\",\"$text\"\n")
+                val text = sanitizeCsv(if (maskSensitive) r.maskedBody else r.body)
+                val senderSafe = sanitizeCsv(r.sender)
+                val reasonSafe = sanitizeCsv(r.reason)
+                out.write("\"$senderSafe\",${r.timestamp},${r.category},${r.txType},${r.amount},\"$reasonSafe\",\"$text\"\n")
             }
         }
         return file
