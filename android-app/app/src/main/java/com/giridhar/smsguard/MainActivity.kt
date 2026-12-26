@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
     }
     private val githubRepo = "SeeramGiridhar/SMS-SPAM-DETECTION"
+    private val defaultApiUrl = "https://sms-spam-detection-h4ho.onrender.com"
     private val inrFmt = NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
         maximumFractionDigits = 0
     }
@@ -124,7 +125,12 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("sms_guard_prefs", MODE_PRIVATE)
         switchMask.isChecked = prefs.getBoolean("mask_sensitive", true)
-        val savedUrl = prefs.getString("ml_api_url", "").orEmpty()
+        val savedUrl = if (prefs.contains("ml_api_url")) {
+            prefs.getString("ml_api_url", "").orEmpty()
+        } else {
+            prefs.edit().putString("ml_api_url", defaultApiUrl).apply()
+            defaultApiUrl
+        }
         etApiUrl.setText(savedUrl)
         updateApiStatusLabel(savedUrl)
 
@@ -185,9 +191,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnExport).setOnClickListener { exportDataset() }
 
         findViewById<Button>(R.id.btnSaveApi).setOnClickListener {
-            val url = etApiUrl.text.toString().trim().trimEnd('/')
-            if (url.isNotEmpty() && !url.startsWith("https://") && !url.startsWith("http://")) {
-                Toast.makeText(this, "Enter a valid URL starting with https:// or http://", Toast.LENGTH_SHORT).show()
+            val raw = etApiUrl.text.toString().trim()
+            val url = if (raw.isEmpty()) "" else normalizeApiUrl(raw)
+            if (url == null) {
+                Toast.makeText(this, "Enter a valid URL (e.g. https://sms-spam-detection-h4ho.onrender.com)", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             prefs.edit().putString("ml_api_url", url).apply()
@@ -202,11 +209,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnTestApi).setOnClickListener {
-            val url = etApiUrl.text.toString().trim().trimEnd('/')
-            if (url.isEmpty() || (!url.startsWith("https://") && !url.startsWith("http://"))) {
-                Toast.makeText(this, "Enter a valid API URL first", Toast.LENGTH_SHORT).show()
+            val raw = etApiUrl.text.toString().trim().ifEmpty { defaultApiUrl }
+            val url = normalizeApiUrl(raw)
+            if (url == null) {
+                Toast.makeText(this, "Enter a valid URL (e.g. https://sms-spam-detection-h4ho.onrender.com)", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            etApiUrl.setText(url)
             tvApiStatus.text = "API: Checking…"
             tvApiStatus.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
             thread {
@@ -248,6 +257,21 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         searchRunnable?.let { debounceHandler.removeCallbacks(it) }
         super.onDestroy()
+    }
+
+    private fun normalizeApiUrl(raw: String): String? {
+        val cleaned = raw.trim().replace("\\s+".toRegex(), "").trimEnd('/')
+        if (cleaned.isEmpty()) return null
+        val withScheme = when {
+            cleaned.startsWith("https://", ignoreCase = true) -> "https://" + cleaned.substring(8)
+            cleaned.startsWith("http://", ignoreCase = true) -> "http://" + cleaned.substring(7)
+            cleaned.contains(".") || cleaned.startsWith("localhost", ignoreCase = true) -> "https://$cleaned"
+            else -> return null
+        }
+        val uri = Uri.parse(withScheme)
+        val host = uri.host.orEmpty()
+        if (host.isEmpty()) return null
+        return withScheme
     }
 
     private fun updateApiStatusLabel(url: String) {
