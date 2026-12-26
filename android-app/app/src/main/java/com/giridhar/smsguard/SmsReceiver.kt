@@ -33,26 +33,18 @@ class SmsReceiver : BroadcastReceiver() {
         if (apiUrl.isNotEmpty()) {
             val payloadText = if (maskSensitive) record.maskedBody else record.body
             val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+            val payload = JSONObject()
+                .put("device_id", deviceId)
+                .put("sender", sender)
+                .put("text", payloadText)
             val pendingResult = goAsync()
             thread {
                 try {
-                    val endpoint = apiUrl.trimEnd('/') + "/predict"
-                    val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        setRequestProperty("Content-Type", "application/json")
-                        connectTimeout = 5000
-                        readTimeout = 5000
-                        doOutput = true
+                    if (!SmsSyncQueue.sendOne(apiUrl, payload)) {
+                        SmsSyncQueue.enqueue(context, deviceId, sender, payloadText)
+                    } else {
+                        SmsSyncQueue.flushAsync(context)
                     }
-                    val json = JSONObject()
-                        .put("device_id", deviceId)
-                        .put("sender", sender)
-                        .put("text", payloadText)
-                        .toString()
-                    conn.outputStream.use { it.write(json.toByteArray()) }
-                    conn.responseCode
-                    conn.disconnect()
-                } catch (_: Exception) {
                 } finally {
                     pendingResult.finish()
                 }

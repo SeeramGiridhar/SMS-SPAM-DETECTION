@@ -92,6 +92,7 @@ class MainActivity : AppCompatActivity() {
 
         ensurePermissionsAndLoad()
         checkForUpdates(silent = true)
+        SmsSyncQueue.flushAsync(this)
     }
 
     private fun ensurePermissionsAndLoad() {
