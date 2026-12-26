@@ -11,7 +11,7 @@ object SmsClassifier {
         RegexOption.IGNORE_CASE
     )
     private val acctRegex = Regex(
-        """(?i)(a/c|acct|account|card)\s*(?:no\.?|ending|with)?\s*[:.\-]?\s*[xX*]*(\d{3,4})\b"""
+        """(?i)(a/?c|acct|account|card)\s*(?:no\.?|ending|with)?\s*[:.\-]?\s*[xX*]*(\d{3,4})\b"""
     )
     private val otpContextRegex = Regex(
         """\b(?:otp|one[\s\-]time[\s\-]password|verification code|security code|login code|passcode)\b""",
@@ -54,7 +54,15 @@ object SmsClassifier {
     )
 
     private val strongDebitRegex = Regex(
-        """\b(?:debited|withdrawn|spent|deducted|charged|auto[\s\-]?debit(?:ed)?|sent\s+to|paid\s+to|payment\s+of\s+.{0,25}\s+to|purchase\s+of|emi\s+of|bill\s+payment)\b""",
+        """\b(?:debited|withdrawn|spent|deducted|charged|auto[\s\-]?debit(?:ed)?|sent\s+to|paid\s+to|payment\s+of\s+.{0,25}\s+to|purchase\s+of|bill\s+payment)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val reminderRegex = Regex(
+        """\b(?:is\s+due|due\s+on|due\s+tomorrow|due\s+date|don'?t\s+miss|pay\s+on\s+time|will\s+be\s+debited|upcoming\s+emi|bill\s+generated|min(?:imum)?\s+due|total\s+due|reminder)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val completedTxRegex = Regex(
+        """\b(?:debited|withdrawn|spent|deducted|charged|credited|deposited|refunded|reversed|paid\s+to|received\s+(?:rs|inr|₹)|received\s+in)\b""",
         RegexOption.IGNORE_CASE
     )
     private val strongCreditRegex = Regex(
@@ -99,6 +107,10 @@ object SmsClassifier {
     }
 
     private fun extractTxType(text: String): TxType {
+        // Upcoming EMI/bill reminders ("don't miss your EMI of Rs 883 due tomorrow") are NOT completed payments.
+        val isReminderOnly = reminderRegex.containsMatchIn(text) && !completedTxRegex.containsMatchIn(text)
+        if (isReminderOnly) return TxType.NONE
+
         val debitMatch = strongDebitRegex.find(text)
         val creditMatch = strongCreditRegex.find(text)
 

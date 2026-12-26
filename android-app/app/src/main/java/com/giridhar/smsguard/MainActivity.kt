@@ -661,30 +661,44 @@ class MainActivity : AppCompatActivity() {
         dlDialog.show()
 
         thread {
+            val partFile = File(cacheDir, "sms_guard_update.apk.part")
+            val outFile = File(cacheDir, "sms_guard_update.apk")
+            if (partFile.exists()) partFile.delete()
             try {
                 var currentUrl = apkUrl
-                var conn: HttpURLConnection
+                var conn: HttpURLConnection? = null
                 var redirects = 0
-                while (true) {
-                    conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                var finalCode = -1
+                while (redirects <= 8) {
+                    val active = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = false
+                        requestMethod = "GET"
+                        setRequestProperty("User-Agent", "SMSGuard-Android/$currentVersion")
+                        setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
                         connectTimeout = 15000
                         readTimeout = 30000
                     }
-                    val code = conn.responseCode
-                    if (code in 300..399 && redirects < 5) {
-                        val next = conn.getHeaderField("Location")
-                        conn.disconnect()
-                        if (next.isNullOrBlank()) break
-                        currentUrl = next
+                    finalCode = active.responseCode
+                    if (finalCode in 300..399) {
+                        val next = active.getHeaderField("Location")
+                        active.disconnect()
+                        if (next.isNullOrBlank()) throw IllegalStateException("Empty redirect location")
+                        // Handle both absolute and relative redirect URLs safely
+                        currentUrl = URL(URL(currentUrl), next).toString()
                         redirects++
                     } else {
+                        conn = active
                         break
                     }
                 }
 
-                val totalBytes = conn.contentLengthLong
-                val outFile = File(cacheDir, "sms_guard_update.apk")
+                val activeConn = conn ?: throw IllegalStateException("Too many redirects")
+                if (finalCode !in 200..299) {
+                    activeConn.disconnect()
+                    throw IllegalStateException("Server returned HTTP $finalCode")
+                }
+
+                val totalBytes = activeConn.contentLengthLong
                 val buffer = ByteArray(8192)
                 var downloaded = 0L
                 var lastUiUpdate = 0L
@@ -696,8 +710,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                conn.inputStream.use { input ->
-                    outFile.outputStream().use { output ->
+                activeConn.inputStream.use { input ->
+                    partFile.outputStream().use { output ->
                         while (true) {
                             if (cancelled) break
                             val read = input.read(buffer)
@@ -727,16 +741,50 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                conn.disconnect()
+                activeConn.disconnect()
 
-                if (cancelled) return@thread
+                if (cancelled) {
+                    partFile.delete()
+                    return@thread
+                }
+
+                // Pre-flight integrity check so Android never throws "problem while parsing the package"
+                if (totalBytes > 0 && downloaded != totalBytes) {
+                    partFile.delete()
+                    throw IllegalStateException("Incomplete download ($downloaded / $totalBytes bytes)")
+                }
+                if (downloaded < 100_000L) {
+                    partFile.delete()
+                    throw IllegalStateException("Downloaded file is too small to be a valid APK")
+                }
+                val header = ByteArray(4)
+                partFile.inputStream().use { it.read(header) }
+                val isZip = header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
+                if (!isZip) {
+                    partFile.delete()
+                    throw IllegalStateException("Downloaded file is not a valid APK archive")
+                }
+
+                if (outFile.exists()) outFile.delete()
+                if (!partFile.renameTo(outFile)) {
+                    partFile.copyTo(outFile, overwrite = true)
+                    partFile.delete()
+                }
+                outFile.setReadable(true, false)
+
+                val archiveInfo = packageManager.getPackageArchiveInfo(outFile.absolutePath, 0)
+                if (archiveInfo == null || archiveInfo.packageName != packageName) {
+                    outFile.delete()
+                    throw IllegalStateException("APK package verification failed")
+                }
 
                 val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
                 runOnUiThread {
                     progressBar.isIndeterminate = false
                     progressBar.progress = 100
                     tvPercent.text = "100%"
-                    tvStatus.text = "Download complete! Opening installer…"
+                    tvStatus.text = "Verified! Opening installer…"
                     dlDialog.dismiss()
                     val installIntent = Intent(Intent.ACTION_VIEW).apply {
                         setDataAndType(apkUri, "application/vnd.android.package-archive")
@@ -744,11 +792,16 @@ class MainActivity : AppCompatActivity() {
                     }
                     startActivity(installIntent)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                partFile.delete()
                 if (!cancelled) {
                     runOnUiThread {
                         dlDialog.dismiss()
-                        Toast.makeText(this, "Direct download failed, opening browser…", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this,
+                            "Update check failed (${e.message ?: "error"}), opening browser…",
+                            Toast.LENGTH_LONG
+                        ).show()
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
                     }
                 }

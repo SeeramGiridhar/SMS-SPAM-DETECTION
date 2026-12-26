@@ -27,6 +27,8 @@ class TestSmsRulesAndAccuracy(unittest.TestCase):
         self.assertEqual(extract_tx_type("Payment of Rs 899 to Airtel received by merchant"), "debit")
         self.assertEqual(extract_tx_type("Swiggy refund of Rs 320 credited to A/c XX1111"), "credit")
         self.assertEqual(extract_tx_type("Cashback of Rs 50 received in your Paytm wallet"), "credit")
+        self.assertEqual(extract_tx_type("Hi Seeram, don't miss your EMI of Rs. 883 due tomorrow!"), "none")
+        self.assertEqual(extract_tx_type("Dear Customer, your Branch EMI of Rs.883.0 is due on 2026-12-26."), "none")
         self.assertEqual(extract_tx_type("Your OTP is 123456 for login"), "none")
 
     def test_mask_sensitive_preserves_amounts(self):
@@ -37,6 +39,7 @@ class TestSmsRulesAndAccuracy(unittest.TestCase):
         self.assertNotIn("492817", masked)
         self.assertNotIn("4821", masked)
         self.assertNotIn("9912", masked)
+        self.assertIn("AC [ACCT]", mask_sensitive("Received Rs.500.00 in your Kotak Bank AC 3478 from RAM"))
 
 
 class TestDatabaseFeedbackAndBackend(unittest.TestCase):

@@ -17,7 +17,7 @@ SHORT_URL_RE = re.compile(
     r"(?:https?://)?(?:bit\.ly|tinyurl\.com|cutt\.ly|rb\.gy|is\.gd|shorturl\.at|t\.ly|goo\.gl|tiny\.cc)/\S+",
     re.IGNORECASE,
 )
-ACCT_RE = re.compile(r"(?i)(a/c|acct|account|card)\s*(?:no\.?|ending|with)?\s*[:.\-]?\s*[xX*]*(\d{3,4})\b")
+ACCT_RE = re.compile(r"(?i)(a/?c|acct|account|card)\s*(?:no\.?|ending|with)?\s*[:.\-]?\s*[xX*]*(\d{3,4})\b")
 OTP_CONTEXT_RE = re.compile(
     r"\b(?:otp|one[\s\-]time[\s\-]password|verification code|security code|login code|passcode)\b",
     re.IGNORECASE,
@@ -70,7 +70,15 @@ GENUINE_BANK_MARKERS: tuple[str, ...] = (
 )
 
 STRONG_DEBIT_RE = re.compile(
-    r"\b(?:debited|withdrawn|spent|deducted|charged|auto[\s\-]?debit(?:ed)?|sent\s+to|paid\s+to|payment\s+of\s+.{0,25}\s+to|purchase\s+of|emi\s+of|bill\s+payment)\b",
+    r"\b(?:debited|withdrawn|spent|deducted|charged|auto[\s\-]?debit(?:ed)?|sent\s+to|paid\s+to|payment\s+of\s+.{0,25}\s+to|purchase\s+of|bill\s+payment)\b",
+    re.IGNORECASE,
+)
+REMINDER_RE = re.compile(
+    r"\b(?:is\s+due|due\s+on|due\s+tomorrow|due\s+date|don'?t\s+miss|pay\s+on\s+time|will\s+be\s+debited|upcoming\s+emi|bill\s+generated|min(?:imum)?\s+due|total\s+due|reminder)\b",
+    re.IGNORECASE,
+)
+COMPLETED_TX_RE = re.compile(
+    r"\b(?:debited|withdrawn|spent|deducted|charged|credited|deposited|refunded|reversed|paid\s+to|received\s+(?:rs|inr|₹)|received\s+in)\b",
     re.IGNORECASE,
 )
 STRONG_CREDIT_RE = re.compile(
@@ -98,8 +106,10 @@ def extract_amount(text: str) -> float:
 
 
 def extract_tx_type(text: str) -> str:
-    """Distinguish 'debit' vs 'credit' accurately, avoiding false matches on 'credit card' or 'received by merchant'."""
+    """Distinguish 'debit' vs 'credit' accurately, ignoring upcoming EMI/bill reminders."""
     t = text or ""
+    if REMINDER_RE.search(t) and not COMPLETED_TX_RE.search(t):
+        return "none"
     debit_m = STRONG_DEBIT_RE.search(t)
     credit_m = STRONG_CREDIT_RE.search(t)
 
