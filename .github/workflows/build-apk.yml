@@ -43,7 +43,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          NOTES=$(git log -n 5 --pretty=format:"• %s")
+          CHANGES=$(git log -n 5 --pretty=format:"- %s")
+          NOTES=$(cat <<EOF
+          ### What's New in SMS Guard $TAG
+          | Area | Before | Now |
+          | :--- | :--- | :--- |
+          | **Spam & Payments** | Basic keyword checks | Accurate UPI/bank debit/credit & Indian scam sorting |
+          | **Privacy** | Hid OTP & account digits | Keeps ₹ amounts readable while hiding private codes |
+          | **Updates** | Plain toast message | Simple change table + live MB/percentage progress bar |
+          | **Multi-device Learning** | Static CSV only | SQLite DB + verified feedback buttons + live retraining |
+          | **Guide** | No in-app explanation | Simple "How it works" guide inside Settings |
+
+          #### Recent commits
+          $CHANGES
+          EOF
+          )
           gh release create "$TAG" android-app/app/build/outputs/apk/debug/app-debug.apk \
             --title "SMS Guard $TAG" \
             --notes "$NOTES" \

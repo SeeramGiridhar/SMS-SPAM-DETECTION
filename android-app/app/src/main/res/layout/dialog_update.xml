@@ -1,64 +1,112 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="20dp">
+    android:layout_height="wrap_content">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:background="@drawable/bg_status_pill"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="4dp"
-        android:text="NEW UPDATE AVAILABLE"
-        android:textColor="@color/brand_primary"
-        android:textSize="10.5sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/tvUpdateTitle"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:text="SMS Guard Update"
-        android:textColor="@color/text_primary"
-        android:textSize="20sp"
-        android:textStyle="bold" />
+        android:orientation="vertical"
+        android:padding="20dp">
 
-    <TextView
-        android:id="@+id/tvVersionCompare"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="Current: v1.0.0  →  Latest: v1.0.1"
-        android:textColor="@color/text_muted"
-        android:textSize="13sp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_pill"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="NEW UPDATE AVAILABLE"
+            android:textColor="@color/brand_primary"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:text="What's New"
-        android:textColor="@color/text_primary"
-        android:textSize="13.5sp"
-        android:textStyle="bold" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        app:cardBackgroundColor="@color/bg_screen"
-        app:cardCornerRadius="12dp"
-        app:cardElevation="0dp"
-        app:strokeColor="@color/border_subtle"
-        app:strokeWidth="1dp">
-
-        <ScrollView
+        <TextView
+            android:id="@+id/tvUpdateTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxHeight="220dp">
+            android:layout_marginTop="10dp"
+            android:text="SMS Guard Update"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvVersionCompare"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Current: v1.0.0  →  New: v1.0.1"
+            android:textColor="@color/text_muted"
+            android:textSize="13sp" />
+
+        <!-- Plain-language Before vs After Comparison Table -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="What Changed (Simple View)"
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/border_subtle"
+            app:strokeWidth="1dp">
+
+            <TableLayout
+                android:id="@+id/tblUpdateDiff"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="8dp"
+                android:stretchColumns="1,2">
+
+                <TableRow android:paddingBottom="6dp">
+                    <TextView
+                        android:paddingEnd="8dp"
+                        android:text="Feature"
+                        android:textColor="@color/text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:paddingEnd="8dp"
+                        android:text="Before"
+                        android:textColor="@color/debit_text"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:text="Now"
+                        android:textColor="@color/credit_text"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </TableRow>
+            </TableLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Release Notes"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            app:cardBackgroundColor="@color/bg_screen"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/border_subtle"
+            app:strokeWidth="1dp">
 
             <TextView
                 android:id="@+id/tvReleaseNotes"
@@ -67,33 +115,33 @@
                 android:lineSpacingExtra="4dp"
                 android:padding="12dp"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-        </ScrollView>
-    </com.google.android.material.card.MaterialCardView>
+                android:textSize="12.5sp" />
+        </com.google.android.material.card.MaterialCardView>
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:gravity="end"
-        android:orientation="horizontal">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="end"
+            android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnUpdateLater"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:text="Later"
-            android:textAllCaps="false" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUpdateLater"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:text="Later"
+                android:textAllCaps="false" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnUpdateDownload"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginStart="8dp"
-            android:text="Download APK"
-            android:textAllCaps="false"
-            android:textStyle="bold"
-            app:cornerRadius="22dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUpdateDownload"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:text="Update Now"
+                android:textAllCaps="false"
+                android:textStyle="bold"
+                app:cornerRadius="22dp" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</ScrollView>

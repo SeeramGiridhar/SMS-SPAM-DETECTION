@@ -99,6 +99,52 @@ object SmsSyncQueue {
         }
     }
 
+    /** Sends a user-verified label correction to POST /feedback so all devices improve the model. */
+    fun sendFeedbackAsync(
+        context: Context,
+        sender: String,
+        maskedText: String,
+        correctCategory: String,
+        onDone: (ok: Boolean) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        val apiUrl = appContext.getSharedPreferences("sms_guard_prefs", Context.MODE_PRIVATE)
+            .getString("ml_api_url", "")?.trim().orEmpty()
+        if (apiUrl.isEmpty()) {
+            onDone(false)
+            return
+        }
+        val deviceId = android.provider.Settings.Secure.getString(
+            appContext.contentResolver,
+            android.provider.Settings.Secure.ANDROID_ID
+        ) ?: "unknown"
+
+        thread {
+            val ok = try {
+                val endpoint = apiUrl.trimEnd('/') + "/feedback"
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 5000
+                    readTimeout = 8000
+                    doOutput = true
+                }
+                val payload = JSONObject()
+                    .put("device_id", deviceId)
+                    .put("sender", sender)
+                    .put("text", maskedText)
+                    .put("correct_category", correctCategory)
+                conn.outputStream.use { it.write(payload.toString().toByteArray()) }
+                val code = conn.responseCode
+                conn.disconnect()
+                code in 200..299
+            } catch (_: Exception) {
+                false
+            }
+            onDone(ok)
+        }
+    }
+
     fun flushAsync(context: Context, onComplete: ((remaining: Int) -> Unit)? = null) {
         val appContext = context.applicationContext
         val apiUrl = appContext.getSharedPreferences("sms_guard_prefs", Context.MODE_PRIVATE)

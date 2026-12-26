@@ -19,6 +19,9 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TableLayout
+import android.widget.TableRow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -189,6 +192,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnExport).setOnClickListener { exportDataset() }
+        findViewById<Button>(R.id.btnHowItWorks).setOnClickListener { showHowItWorksDialog() }
 
         findViewById<Button>(R.id.btnSaveApi).setOnClickListener {
             val raw = etApiUrl.text.toString().trim()
@@ -446,6 +450,33 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<TextView>(R.id.tvDetailBody).text = displayBody
 
         val dialog = AlertDialog.Builder(this).setView(view).create()
+
+        fun sendLabel(newCat: SmsCategory, apiLabel: String, friendlyName: String) {
+            SmsSyncQueue.sendFeedbackAsync(this, record.sender, record.maskedBody, apiLabel) { ok ->
+                runOnUiThread {
+                    val note = if (ok) "Saved to cloud to improve AI" else "Updated locally (will improve on next sync)"
+                    Toast.makeText(this, "Marked as $friendlyName • $note", Toast.LENGTH_SHORT).show()
+                }
+            }
+            allRecords = allRecords.map { r ->
+                if (r.timestamp == record.timestamp && r.sender == record.sender && r.body == record.body) {
+                    r.copy(category = newCat, reason = "User verified: $friendlyName")
+                } else r
+            }
+            applyFilter()
+            dialog.dismiss()
+        }
+
+        view.findViewById<Button>(R.id.btnMarkSpam).setOnClickListener {
+            sendLabel(SmsCategory.SPAM, "spam", "Spam")
+        }
+        view.findViewById<Button>(R.id.btnMarkTx).setOnClickListener {
+            sendLabel(SmsCategory.TRANSACTION, "transaction", "Payment")
+        }
+        view.findViewById<Button>(R.id.btnMarkSafe).setOnClickListener {
+            sendLabel(SmsCategory.GENERAL, "general", "Safe")
+        }
+
         view.findViewById<Button>(R.id.btnDetailCopy).setOnClickListener {
             val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cb.setPrimaryClip(ClipData.newPlainText("SMS", displayBody))
@@ -529,12 +560,60 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
+    private fun showHowItWorksDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_how_it_works, null)
+        val dialog = AlertDialog.Builder(this).setView(view).create()
+        view.findViewById<Button>(R.id.btnCloseGuide).setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
     private fun showUpdateDialog(latestTag: String, releaseNotes: String, downloadUrl: String) {
         val dialogView = layoutInflater.inflate(R.layout.dialog_update, null)
         dialogView.findViewById<TextView>(R.id.tvUpdateTitle).text = "SMS Guard v$latestTag"
         dialogView.findViewById<TextView>(R.id.tvVersionCompare).text =
-            "Current: v$currentVersion  →  Latest: v$latestTag"
-        dialogView.findViewById<TextView>(R.id.tvReleaseNotes).text = releaseNotes
+            "Your app: v$currentVersion  →  New version: v$latestTag"
+
+        // Simple Before vs Now table in plain language
+        val table = dialogView.findViewById<TableLayout>(R.id.tblUpdateDiff)
+        val diffRows = listOf(
+            Triple("Spam & Pay", "Basic rules", "Better scam & UPI sorting"),
+            Triple("Privacy", "Hid digits", "Hides OTP, keeps ₹ safe"),
+            Triple("Learning", "Fixed list", "Learns from every phone"),
+            Triple("Updates", "Plain toast", "Live progress bar")
+        )
+        val pad = (6 * resources.displayMetrics.density).toInt()
+        for ((feature, before, now) in diffRows) {
+            val row = TableRow(this).apply { setPadding(0, pad, 0, pad) }
+            val tvF = TextView(this).apply {
+                text = feature
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                setPadding(0, 0, pad, 0)
+            }
+            val tvB = TextView(this).apply {
+                text = before
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_muted))
+                setPadding(0, 0, pad, 0)
+            }
+            val tvN = TextView(this).apply {
+                text = now
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.credit_text))
+            }
+            row.addView(tvF)
+            row.addView(tvB)
+            row.addView(tvN)
+            table.addView(row)
+        }
+
+        val cleanNotes = releaseNotes
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .take(6)
+            .joinToString("\n")
+            .ifBlank { "Bug fixes, smoother screens, and better spam protection." }
+        dialogView.findViewById<TextView>(R.id.tvReleaseNotes).text = cleanNotes
 
         val dialog = AlertDialog.Builder(this)
             .setView(dialogView)
@@ -545,20 +624,42 @@ class MainActivity : AppCompatActivity() {
         }
         dialogView.findViewById<Button>(R.id.btnUpdateDownload).setOnClickListener {
             dialog.dismiss()
-            downloadAndInstallApk(downloadUrl)
+            downloadAndInstallApk(downloadUrl, latestTag)
         }
         dialog.show()
     }
 
-    private fun downloadAndInstallApk(apkUrl: String) {
+    private fun downloadAndInstallApk(apkUrl: String, versionLabel: String = "latest") {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Enable 'Allow from this source' for SMS Guard, then tap Download again", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Enable 'Allow from this source' for SMS Guard, then tap Update again", Toast.LENGTH_LONG).show()
             val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
             startActivity(permIntent)
             return
         }
 
-        Toast.makeText(this, "Downloading update in app…", Toast.LENGTH_SHORT).show()
+        val view = layoutInflater.inflate(R.layout.dialog_download, null)
+        val tvTitle = view.findViewById<TextView>(R.id.tvDownloadTitle)
+        val tvStatus = view.findViewById<TextView>(R.id.tvDownloadStatus)
+        val tvBytes = view.findViewById<TextView>(R.id.tvDownloadBytes)
+        val tvPercent = view.findViewById<TextView>(R.id.tvDownloadPercent)
+        val progressBar = view.findViewById<ProgressBar>(R.id.progressDownload)
+        val btnCancel = view.findViewById<Button>(R.id.btnCancelDownload)
+
+        tvTitle.text = "Downloading v$versionLabel…"
+        progressBar.isIndeterminate = true
+
+        val dlDialog = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(false)
+            .create()
+        var cancelled = false
+        btnCancel.setOnClickListener {
+            cancelled = true
+            dlDialog.dismiss()
+            Toast.makeText(this, "Download cancelled", Toast.LENGTH_SHORT).show()
+        }
+        dlDialog.show()
+
         thread {
             try {
                 var currentUrl = apkUrl
@@ -582,16 +683,61 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                val totalBytes = conn.contentLengthLong
                 val outFile = File(cacheDir, "sms_guard_update.apk")
+                val buffer = ByteArray(8192)
+                var downloaded = 0L
+                var lastUiUpdate = 0L
+
+                runOnUiThread {
+                    if (!cancelled) {
+                        progressBar.isIndeterminate = totalBytes <= 0
+                        tvStatus.text = "Downloading update package…"
+                    }
+                }
+
                 conn.inputStream.use { input ->
                     outFile.outputStream().use { output ->
-                        input.copyTo(output)
+                        while (true) {
+                            if (cancelled) break
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+
+                            val now = System.currentTimeMillis()
+                            if (now - lastUiUpdate > 80) {
+                                lastUiUpdate = now
+                                val dlMb = downloaded / (1024f * 1024f)
+                                val totMb = if (totalBytes > 0) totalBytes / (1024f * 1024f) else -1f
+                                val pct = if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
+                                runOnUiThread {
+                                    if (!cancelled) {
+                                        if (totalBytes > 0) {
+                                            progressBar.progress = pct
+                                            tvPercent.text = "$pct%"
+                                            tvBytes.text = "${"%.2f".format(dlMb)} MB / ${"%.2f".format(totMb)} MB"
+                                        } else {
+                                            tvPercent.text = "…"
+                                            tvBytes.text = "${"%.2f".format(dlMb)} MB downloaded"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 conn.disconnect()
 
+                if (cancelled) return@thread
+
                 val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
                 runOnUiThread {
+                    progressBar.isIndeterminate = false
+                    progressBar.progress = 100
+                    tvPercent.text = "100%"
+                    tvStatus.text = "Download complete! Opening installer…"
+                    dlDialog.dismiss()
                     val installIntent = Intent(Intent.ACTION_VIEW).apply {
                         setDataAndType(apkUri, "application/vnd.android.package-archive")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -599,9 +745,12 @@ class MainActivity : AppCompatActivity() {
                     startActivity(installIntent)
                 }
             } catch (_: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this, "Direct download failed, opening browser…", Toast.LENGTH_SHORT).show()
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                if (!cancelled) {
+                    runOnUiThread {
+                        dlDialog.dismiss()
+                        Toast.makeText(this, "Direct download failed, opening browser…", Toast.LENGTH_SHORT).show()
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                    }
                 }
             }
         }

@@ -278,8 +278,23 @@ def train(
     csv_path: str | None = None,
     out_path: str = "spam_model.joblib",
     meta_path: str | None = None,
+    extra_samples: list[tuple[str, str]] | None = None,
 ) -> dict[str, object]:
     texts, labels, source = _load_dataset(csv_path)
+    extra_added = 0
+    if extra_samples:
+        seen = {(t.strip().lower(), l) for t, l in zip(texts, labels)}
+        for t, l in extra_samples:
+            norm_l = _normalize_label(l)
+            cleaned_t = (t or "").strip()
+            if norm_l and cleaned_t and (cleaned_t.lower(), norm_l) not in seen:
+                seen.add((cleaned_t.lower(), norm_l))
+                texts.append(cleaned_t)
+                labels.append(norm_l)
+                extra_added += 1
+        if extra_added > 0:
+            source = f"{source}+db_feedback({extra_added})"
+
     counts = pd.Series(labels).value_counts().sort_index().to_dict()
     min_class_count = min(counts.values())
 
